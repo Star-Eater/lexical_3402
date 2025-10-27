@@ -1,7 +1,8 @@
 #define _CRT_SECURE_NO_WARNINGS
 
 
-#include <iostream>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Global Array of Keywords (Obsolete)
@@ -9,6 +10,7 @@ char keywords[][6] = {"begin", "call", "const", "do", "else", "end", "even", "fi
 
 
 int a;
+
 
 typedef enum {
     skipsym = 1, // Skip / ignore token
@@ -48,7 +50,7 @@ typedef enum {
 } TokenType;
 
 struct Lexeme {
-    const char* Lexeme;
+    char Lexeme[30];
     TokenType Token;
 }Lexeme;
 
@@ -70,113 +72,47 @@ struct Lexeme symbolTable[] = {
     {"(", lparentsym}, {")", rparentsym},{",", commasym}, {";", semicolonsym}, {".", periodsym}, {":=", becomessym}
 };
 
-
-/*
-Lexical Error Reporting
-The lexical analyzer must detect and report lexical errors, but does not need to report
-grammar errors, syntax errors, or semantic errors. Your program should scan through the
-entire input program and report all lexical errors encountered. The following three types of
-lexical errors must be detected:
-    1. Identifier too long: Identifiers exceeding 11 characters
-    2. Number too long: Numbers exceeding 5 digits
-    3. Invalid symbols: Characters that are not part of the PL/0 language specification
-    
-    Error Reporting Strategy: Your program should continue scanning through the entire
-                              source program even after encountering lexical errors, collecting all errors before reporting
-                              them. This allows the user to see all lexical issues in a single run rather than having to fix
-                              errors one at a time.
-                              For examples of lexical error detection and reporting, see Appendix B which demonstrates
-                              input files containing lexical errors and their corresponding error output.
-*/
-
-
-/*
-    Possible Procedure(s):
-        Scan through all at once:
-            As we go through the input file. We make a lexeme table at the start whether that be a 2D, 1D array, none at all.
-
-            Array Method: 
-
-            No Array Method:
-                We scan through the input file. Create a function to check each symbol and print the following lexeme associated with its token type in the list above. Any errors with the lexeme will have an appropriate 
-                error name in the token type column (shown below). For how it runs it...
-
-                Error Example:
-
-                    Source Program :
-                        begin
-                        x := 123456;
-                        end .
-
-                    Lexeme Table :
-
-                        lexeme | token type
-                               |
-                        begin  | 20
-                               |
-                        x      | 2
-                               |
-                        :=     | 19
-                               |
-                        123456 | Number too long
-                               |
-                        ;      | 17
-                               |
-                        end    | 21
-                               |
-                        .      | 18
-
-                        Token List :
-
-                            20 2 x 19 1 17 21 18
-*/
-
-/*
-    Character Description
-        Space Space character (ignored)
-        Tab Horizontal tab (ignored)
-        Newline Line feed character (ignored)
-        Carriage Return Carriage return character (ignored)
-*/
-
-
-/*
-    Psuedocode:
-        
-        Begin:
-            While scannning file:
-                Check its char up until space or punctuation:
-                    If the end is a punctuation:
-                        ',' = the following have to be either an identifer or a constant
-                        ';' = the following can be a keyword
-                        check to see if any enums are triggered
-                    If space is encountered:
-                        Check to see if any enums are triggered.
-                    Keywords "begin" and "end" do not need identifers following
-                    
-                    
-
-
-*/
-
 int COMMENT_FLAG = 0; // Marks for comments and multilined comments
 
 void addToTokenList(struct Lexeme lexemearray[], int* tokenCount, TokenType type, const char* value) {
-    
-    
-    
     lexemearray[*tokenCount].Token = type;
-    lexemearray[*tokenCount].Lexeme = value;
-    *tokenCount++;
+    strncpy(lexemearray[*tokenCount].Lexeme, value, sizeof(lexemearray[*tokenCount].Lexeme) - 1);
+    lexemearray[*tokenCount].Lexeme[sizeof(lexemearray[*tokenCount].Lexeme) - 1] = '\0'; // Ensure null-termination
+    (*tokenCount)++;
     return;
 }
+int walker = 0;
 
-void parser(char* line, struct Lexeme *token_List){
+int find_comment_end(FILE* fp, char* buffer, int* line_pos, int buffer_len) {
+    int i = *line_pos;
+    //char original_buffer[60]; 
+    //strcpy(original_buffer, buffer);
+    while (1) {
+        while (i < buffer_len) {
+            if (buffer[i] == '*' && buffer[i + 1] == '/') {
+                *line_pos = i + 2;
+                return 1; // Found end of comment
+            }
+            i++;
+        }
+        // Read next line if not found
+        if (fgets(buffer, 60, fp) == NULL) {
+            break;
+        }
+        buffer_len = strlen(buffer);
+        i = 0;
+    }
+	//strcpy(buffer, original_buffer); // Restore the original buffer content
+	//*line_pos = i;
+    return 0;
+}
+
+void parser(char* line, struct Lexeme* token_List, FILE* fp) {
     char c;
     // Reads through each character. Will need logic to address spaces, newlines, and return carraige. and to identify when it runs into a different type of token
     
     char token[30];
-    int walker = 0;
+    
 
     // Flag to identify which possibilites are left per check of a token. Will be used to identify what is possible for proper error checking
     int Identifier_flag = 0;
@@ -184,6 +120,7 @@ void parser(char* line, struct Lexeme *token_List){
     int OP_flag = 0;
     int Punct_flag = 0;
     int Constant_flag = 0;
+    
 
     // Length Limit
     int identifier_character_count = 0; // Identifiter names should not go past 11 characters
@@ -194,7 +131,39 @@ void parser(char* line, struct Lexeme *token_List){
     int len = strlen(line);
 	// Scans through the line character by character
     while (i < len) {
+        // Check for start of comment
+        if (line[i] == '/' && line[i + 1] == '*') {
+            // Look ahead for closing "*/"
+            long saved_pos = ftell(fp)-i-4;
+            
+            if (saved_pos == -1L) {
+                perror("ftell failed");
+                exit(EXIT_FAILURE);
+			}
+            
+            int comment_closed = find_comment_end(fp, line, &i, len);
+            if (comment_closed) {
+                // Skip everything between "/*" and "*/"
+                continue;
+            }
+            else {
+                // Treat '/' and '*' as separate tokens
+                token[0] = '/'; token[1] = '\0';
+                printf("%-8.8s %d\n", token, slashsym);
+                addToTokenList(token_List, &walker, slashsym, token);
 
+                token[0] = '*'; token[1] = '\0';
+                printf("%-8.8s %d\n", token, multsym);
+                addToTokenList(token_List, &walker, multsym, token);
+                i = saved_pos;
+                fseek(fp, saved_pos, SEEK_SET);
+                
+                i += 2;
+                continue;
+            }
+			
+        }
+        
         char character = line[i];
         if (((line[i] >= 'a' && line[i] <= 'z') || (line[i] >= 'A' && line[i] <= 'Z')) && COMMENT_FLAG == 0) {
             char character = line[i];
@@ -218,17 +187,19 @@ void parser(char* line, struct Lexeme *token_List){
                 if (identifier_character_count < 11) {
                     s = identsym;
                     printf("%-8.8s %d\n", token, identsym);
+                    addToTokenList(token_List, &walker, s, token);
                 }
                 else {
                     printf("%-8.8s identifier too long\n", token);
+                    addToTokenList(token_List, &walker, skipsym, token);            
                 }
             }
         }
 
         // Symbols Marks the end of a token and the start of a new one
-        else if ((line[i] == ',' || line[i] == ' ' || line[i] == ';' || line[i] == '\n' || (line[i] == ':' && line[i+1] == '=') || line[i] == '.') && COMMENT_FLAG == 0) {
-            
-            
+        else if ((line[i] == ',' || line[i] == ' ' || line[i] == ';' || line[i] == '\n' || (line[i] == ':' && line[i + 1] == '=') || line[i] == '.' || line[i] == '<' && line[i + 1] == '=' || line[i] == '>' && line[i + 1] == '=') && COMMENT_FLAG == 0) {
+
+
             // Start of symbol token, print the current token status and flush the token array.
             char character = line[i];
 
@@ -238,7 +209,35 @@ void parser(char* line, struct Lexeme *token_List){
                 token[j + 1] = '=';
                 token[j + 2] = '\0';
                 i += 2;
-                
+				//printf("%-8.8s %d\n", token, becomessym);
+				//addToTokenList(token_List, &walker, becomessym, token);
+
+            }
+            else if (line[i] == '>' && line[i + 1] == '=') {
+                token[j] = '>';
+                token[j + 1] = '=';
+                token[j + 2] = '\0';
+                i += 2;
+				printf("%-8.8s %d\n", token, geqsym);
+				addToTokenList(token_List, &walker, geqsym, token);
+
+            }
+            else if (line[i] == '<' && line[i + 1] == '=') {
+                token[j] = '<';
+                token[j + 1] = '=';
+                token[j + 2] = '\0';
+                i += 2;
+				printf("%-8.8s %d\n", token, leqsym);
+				addToTokenList(token_List, &walker, leqsym, token);
+            }
+            else if (line[i] == '<' && line[i + 1] == '>') {
+                token[j] = '<';
+                token[j + 1] = '>';
+                token[j + 2] = '\0';
+                i += 2;
+				printf("%-8.8s %d\n", token, neqsym);
+				addToTokenList(token_List, &walker, neqsym, token);
+
             }
 
             // Check to see what symbol
@@ -247,7 +246,8 @@ void parser(char* line, struct Lexeme *token_List){
                     //If successful a keyword has been hit and we break at the end and we find out which keyword has been hit.
                     s = symbolTable[k].Token;
                     printf("%-8.8s %d\n", symbolTable[k].Lexeme, symbolTable[k].Token);
-                    Keyword_flag = 1;
+                    addToTokenList(token_List, &walker, s, token);
+                    Punct_flag = 1;
                     Identifier_flag = 0;
                     break;
                 }
@@ -258,27 +258,34 @@ void parser(char* line, struct Lexeme *token_List){
                 if (strcmp(token, keywordTable[k].Lexeme) == 0) {
                     //If successful a keyword has been hit and we break at the end and we find out which keyword has been hit.
                     printf("%-8.8s %d\n", keywordTable[k].Lexeme, keywordTable[k].Token);
+                    s = keywordTable[k].Token;
+                    addToTokenList(token_List, &walker, s, token);
                     Keyword_flag = 1;
                     Identifier_flag = 0;
                     break;
                 }
             }
-
+            
+                
             if (Identifier_flag == 1 && identifier_character_count < 11) {
                 s = identsym;
                 printf("%-8.8s %d\n", token, identsym);
+                addToTokenList(token_List, &walker, s, token);
             }
             else if (Identifier_flag == 1) {
                 s = skipsym;
                 printf("%-8.8s Identifier too long\n", token);
+                addToTokenList(token_List, &walker, s, token);
             }
             if (Constant_flag == 1 && constant_check < 6) {
                 s = numbersym;
                 printf("%-8.8s %d\n", token, numbersym);
+                addToTokenList(token_List, &walker, s, token);
             }
             else if (Constant_flag == 1) {
                 s = skipsym;
                 printf("%-8.8s Number too long\n", token);
+                addToTokenList(token_List, &walker, s, token);
 
             }
 
@@ -296,6 +303,7 @@ void parser(char* line, struct Lexeme *token_List){
                     printf("%-8.8s %d\n", symbolTable[k].Lexeme, symbolTable[k].Token);
                     Punct_flag = 1;
                     Identifier_flag = 0;
+                    addToTokenList(token_List, &walker, s, token);
                     break;
                 }
             }
@@ -317,7 +325,7 @@ void parser(char* line, struct Lexeme *token_List){
 
             continue;
         }
-        else if ((line[i] == '+' || line[i] == '-' || line[i] == '*' || line[i] == '/' || line[i] == '<' || line[i] == '>' || line[i] == '<=' || line[i] == '>=') || COMMENT_FLAG == 1) {
+        else if ((line[i] == '+' || line[i] == '-' || line[i] == '*' || line[i] == '/' || line[i] == '<' || line[i] == '>' || line[i] == '<' && line[i+1] == '=' || line[i] == '>' && line[i+1] == '=') || COMMENT_FLAG == 1) {
             
             // Operation to handle comments
             if ((line[i] == '/' && line[i + 1] == '*' && COMMENT_FLAG == 0) || COMMENT_FLAG == 1) {
@@ -329,6 +337,32 @@ void parser(char* line, struct Lexeme *token_List){
                 i++;
                 continue;
             }
+            else if (line[i] == '>' && line[i + 1] == '=') {
+                token[j] = '>';
+                token[j + 1] = '=';
+                token[j + 2] = '\0';
+                i += 2;
+                printf("%-8.8s %d\n", token, geqsym);
+                addToTokenList(token_List, &walker, geqsym, token);
+
+            }
+            else if (line[i] == '<' && line[i + 1] == '=') {
+                token[j] = '<';
+                token[j + 1] = '=';
+                token[j + 2] = '\0';
+                i += 2;
+                printf("%-8.8s %d\n", token, leqsym);
+                addToTokenList(token_List, &walker, leqsym, token);
+            }
+            else if (line[i] == '<' && line[i + 1] == '>') {
+                token[j] = '<';
+                token[j + 1] = '>';
+                token[j + 2] = '\0';
+                i += 2;
+                printf("%-8.8s %d\n", token, neqsym);
+                addToTokenList(token_List, &walker, neqsym, token);
+
+            }
 
             // Start of operator token, print the current token status and flush the token array.
             j = 0;
@@ -336,18 +370,22 @@ void parser(char* line, struct Lexeme *token_List){
             if (Identifier_flag == 1) {
                 s = identsym;
                 printf("%-8.8s %d\n", token, identsym);
+                addToTokenList(token_List, &walker, s, token);
             }
             else if (Identifier_flag == 1 && identifier_character_count > 11) {
                 s = skipsym;
                 printf("%-8.8s Identifier too long\n", token);
+                addToTokenList(token_List, &walker, s, token);
             }
             if (Constant_flag == 1 && constant_check < 6) {
                 s = numbersym;
                 printf("%-8.8s %d\n", token, numbersym);
+                addToTokenList(token_List, &walker, s, token);
             }
             else if (Constant_flag == 1) {
                 s = skipsym;
                 printf("'%-8.8s' Number too long\n", token);
+                addToTokenList(token_List, &walker, s, token);
 
             }
 
@@ -359,12 +397,19 @@ void parser(char* line, struct Lexeme *token_List){
             for (int k = 0; k < 10; k++) {
                 if (strcmp(token, operatorTable[k].Lexeme) == 0) {
                     //If successful a operator has been hit and we break at the end and we find out which keyword has been hit.
+                    s = operatorTable[k].Token;
                     printf("%-8.8s %d\n", operatorTable[k].Lexeme, operatorTable[k].Token);
+                    addToTokenList(token_List, &walker, s, token);
                     break;
                 }
             }
 
             // End of token. Count resets to 0 identifier and constant
+            Identifier_flag = 0;
+            Keyword_flag = 0;
+            Punct_flag = 0;
+            Constant_flag = 0;
+
             identifier_character_count = 0;
             constant_check = 0;
             token[0] = '\0';
@@ -380,10 +425,13 @@ void parser(char* line, struct Lexeme *token_List){
              i++, j++;
              if (token[0] != '\0' && i == len) {
                if (constant_check < 6) {
+				  s = numbersym;
                   printf("%-8.8s %d\n", token, numbersym);
+                  addToTokenList(token_List, &walker, s, token);
                }
                else {
                   printf("%-8.8s number too long\n", token);
+				  addToTokenList(token_List, &walker, skipsym, token);
                     }
              }
         }
@@ -393,22 +441,43 @@ void parser(char* line, struct Lexeme *token_List){
         else {
 			// Invalid Symbol Found
             // If the token has not been cleaned before the invalid symbol print the token and flush the token array
+			// Keyword and Identifier are mutually exclusive. If one is true the other is false
+            for (int k = 0; k < 15; k++) {
+                if (strcmp(token, keywordTable[k].Lexeme) == 0) {
+                    //If successful a keyword has been hit and we break at the end and we find out which keyword has been hit.
+                    s = keywordTable[k].Token;
+                    printf("%-8.8s %d\n", keywordTable[k].Lexeme, keywordTable[k].Token);
+                    addToTokenList(token_List, &walker, s, token);
+                    Keyword_flag = 1;
+                    Identifier_flag = 0;
+                    break;
+                }
+			}
+
             if (Identifier_flag == 1 && identifier_character_count < 11) {
                 printf("%-8.8s %d\n", token, identsym);
+                addToTokenList(token_List, &walker, identsym, token);
             }
             else if (Identifier_flag == 1) {
+                s = skipsym;
                 printf("%-8.8s Identifier too long\n", token);
+                addToTokenList(token_List, &walker, s, token);
 			}
             if (Constant_flag == 1 && constant_check < 6) {
+                
                 printf("%-8.8s %d\n", token, numbersym);
+                addToTokenList(token_List, &walker, numbersym, token);
             }
             else if (Constant_flag == 1) {
                 printf("%-8.8s Number too long\n", token);
+                addToTokenList(token_List, &walker, skipsym, token);
+                
             }
             j = 0;
             token[j] = line[i];
             token[j + 1] = '\0'; // Strcmp would not work properly without this at the end for comparing.
             printf("%-8.8s Invalid symbol\n", token);
+			addToTokenList(token_List, &walker, skipsym, token);
             i++;
             j = 0;
             // End of token. Count resets to 0 identifier and constant
@@ -424,25 +493,41 @@ void parser(char* line, struct Lexeme *token_List){
         
 		
         
-        //addToTokenList(token_List, &walker, s, token);
+        
+    
     }
+}
+
+// Add this function to print the token list after parsing
+void printTokenList(struct Lexeme* token_List, int count) {
+    printf("\nToken List:\n\n");
+    for (int i = 0; i < count; i++) {
+        // Print token type
+        printf("%d ", token_List[i].Token);
+        // For identifiers and numbers, also print the lexeme
+        if (token_List[i].Token == identsym || token_List[i].Token == numbersym) {
+            printf("%s ", token_List[i].Lexeme);
+			// Add what identifier is it
+        }
+    }
+    printf("\n");
 }
 
 int main(int argc, char *argv[])
 {
 
     // Opens the file
-    FILE* fp = fopen("input3.txt", "r");
+    FILE* fp = fopen("input2.txt", "r");
 
     // Stops if it could not find it
     if (fp == NULL) {
         printf("File could not be found\n");
         exit(0);
     }
-    char line[30];
+    char line[500];
 
     printf("Source Program:\n\n");
-    while (fgets(line, 30, fp) != NULL) {
+    while (fgets(line, 500, fp) != NULL) {
         printf(line);
     }
     rewind(fp);
@@ -451,18 +536,16 @@ int main(int argc, char *argv[])
     
     
     printf("lexeme   token type\n");
-    struct Lexeme lexemearray[500];
-    // fscanf reads through the file word by word. I can see it doing regular syntax well for our purpose. But, "a+b;begin;a,c,c,;" like this might falter
-    // fgetc reads through the file by character. We can be able to circumvent the other issue above with it. but will have to find logic to ignore spaces, newlines, and return carriage. Update i couldnt think of a logic for fgetc that would handle comments
-    // fgets reads through the file line by line but will have to seperate it by character. might be more work than its worth.
+	
+    struct Lexeme lexemearray[500]; // Array to hold the tokens and lexemes
     
     // This is probably the dummest way we can do what i am thinking of in my head.
     while ((fgets(line, sizeof(line), fp) != NULL)) {
-        parser(line, lexemearray);
+        parser(line, lexemearray, fp);
     }
     
 
-    
+    printTokenList(lexemearray, walker);
 
     return 0;
 }
